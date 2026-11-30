@@ -8,7 +8,10 @@
   const ATTACHMENT_MAX_BYTES=90*1024*1024;
   const IMAGE_MAX_BYTES=20*1024*1024;
   const IMAGE_ACCEPT='.jpg,.jpeg,.png,.JPG,.JPEG,.PNG';
-  const ANYFILL_PLACEHOLDER='请输入暂无法上传原因或上传证书';
+  const ANYFILL_PLACEHOLDER='请输入说明';
+  const ANYFILL_IMAGE_LIMIT=5;
+  const ANYFILL_KINDS=Object.freeze({text:'文本框',file:'上传文件',image:'上传图片',unrestricted:'不限附件格式'});
+  const ANYFILL_IMAGE_FORMATS=new Set(['jpg','jpeg','png','webp','gif','bmp','tiff','tif','avif','heic','heif','ico','svg']);
   const imageLimit=value=>{const n=Number(value);return Number.isInteger(n)&&n>=1&&n<=20?n:0;};
   const ATTACHMENT_ACCEPT='.xls,.xlsx,.doc,.docx,.pdf';
   function validateAttachment(file){
@@ -32,13 +35,47 @@
     for(const file of list){const error=validateImageFile(file);if(error)return error;}
     return '';
   }
-  function validateAnyFill(field,values){
-    const list=(Array.isArray(values)&&values.length?values:['']).map(value=>String(value??'').trim());
-    const filled=list.filter(Boolean);
-    if(!field?.required)return {ok:true,message:''};
-    if(field.anyOnePasses!==false)return filled.length?{ok:true,message:'已填写一项，可通过必填校验'}:{ok:false,message:'请至少填写一项'};
-    if(!list.length||list.some(value=>!value))return {ok:false,message:'请填写全部内容'};
-    return {ok:true,message:'已填写全部内容'};
+  function anyFillConfig(field){
+    const legacy=field.anyFillKinds===undefined;
+    const raw=legacy?['text','file']:field.anyFillKinds;
+    const kinds=Array.isArray(raw)?[...new Set(raw.filter(kind=>typeof kind==='string'&&Object.hasOwn(ANYFILL_KINDS,kind)))]:[];
+    const errors=[];
+    if(!Array.isArray(raw)||raw.length!==2||kinds.length!==2)errors.push('任填组合必须恰好选择两项');
+    const formats={file:[],image:[]};
+    for(const kind of ['file','image']){
+      if(!kinds.includes(kind))continue;
+      const label=kind==='file'?'文件格式':'图片格式';
+      const configured=field.anyFillFormats?.[kind]??(legacy&&kind==='file'?ATTACHMENT_ACCEPT:'');
+      const entries=String(configured).trim().toLowerCase().split(/[,，、;；\s]+/).filter(Boolean).map(ext=>ext.replace(/^\./,''));
+      if(!entries.length)errors.push('请填写'+label);
+      else if(entries.some(ext=>!(/^[a-z0-9]{1,16}$/.test(ext))))errors.push(label+'请填写单个扩展名，并用逗号分隔');
+      else if(kind==='image'&&entries.some(ext=>!ANYFILL_IMAGE_FORMATS.has(ext)))errors.push('图片格式须为有效的图片扩展名，例如 JPG、PNG、WEBP');
+      else formats[kind]=[...new Set(entries)].map(ext=>'.'+ext);
+    }
+    return {kinds,formats,errors};
+  }
+  function validateAnyFillFiles(config,kind,files){
+    if(!config.kinds.includes(kind)||!['file','image','unrestricted'].includes(kind))return '该上传入口未配置';
+    const list=Array.from(files||[]),image=kind==='image',limit=image?ANYFILL_IMAGE_LIMIT:1;
+    if(list.length>limit)return image?'最多上传 '+limit+' 张图片':'最多上传 1 个附件';
+    const formats=config.formats[kind];
+    if(kind!=='unrestricted'&&!formats.length)return '请先在模板中配置'+(image?'图片':'文件')+'格式';
+    for(const file of list){
+      if(!file||!Number.isFinite(file.size)||file.size<0)return '无法识别文件大小，请重新选择文件';
+      if(kind!=='unrestricted'){
+        const suffix=String(file.name||'').toLowerCase().match(/\.[a-z0-9]+$/)?.[0];
+        if(!formats.includes(suffix))return '仅支持 '+formats.join('、');
+      }
+      if(file.size>(image?IMAGE_MAX_BYTES:ATTACHMENT_MAX_BYTES))return image?'单张图片不能超过 20 MB':'单个附件不能超过 90 MB';
+    }
+    return '';
+  }
+  function validateAnyFill(field,values={}){
+    const config=anyFillConfig(field);
+    if(config.errors.length)return {ok:false,message:config.errors[0]};
+    if(!field.required)return {ok:true,message:'非必填，可留空'};
+    const ok=config.kinds.some(kind=>kind==='text'?Boolean(String(values.text??'').trim()):Boolean(values[kind]?.length)&&!validateAnyFillFiles(config,kind,values[kind]));
+    return {ok,message:ok?'已填写，可通过必填校验':'请完成已配置的任意一项'};
   }
   function newField(fields,module){
     const stem='field_'+uid().replace(/[^a-zA-Z0-9_]/g,'');let key=stem,index=1;
@@ -106,6 +143,7 @@
       if(['select','multi'].includes(f.type)){const opts=options(f.options);if(!opts.length)fail('请填写可选值');const selected=f.type==='multi'?options(f.value):String(f.value??'').trim()?[String(f.value??'').trim()]:[];if(selected.some(x=>!opts.includes(x)))fail('默认值必须属于可选值');}
       if(f.type==='attachment'&&String(f.value??'').trim())fail('上传附件不支持设置默认文件');
       if(f.type==='image'){if(!imageLimit(f.maxCount))fail('图片数量上限需为 1–20 的整数');if(String(f.value??'').trim())fail('上传图片不支持设置默认文件');}
+      if(f.type==='anyfill')anyFillConfig(f).errors.forEach(fail);
       if(f.type==='anyfill'&&String(f.placeholder||'').length>80)fail('填写提示不能超过 80 个字符');
       if(f.type==='number'&&String(f.value??'').trim()&&!Number.isFinite(Number(f.value)))fail('请输入有效的数字默认值');
       if(f.type==='date'&&f.value){const value=String(f.value),date=new Date(value+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==value)fail('日期默认值需为有效的 YYYY-MM-DD 日期');}
@@ -157,7 +195,7 @@
     if(data.templates.some(t=>t.id!==input.id&&t.name.trim().toLowerCase()===name.toLowerCase()))throw Error('已存在同名规格书');
     const errors=validate(input.fields||[]);if(errors.length)throw Error(errors[0].message);
     const next=clone(data);const t={...(old||{}),id:old?.id||input.id||uid(),name,remark,groupId:null,fields:clone(input.fields),creator:old?.creator||actor,createdAt:old?.createdAt||at,updater:actor,updatedAt:at};
-    t.fields.forEach(f=>{f.name=f.name.trim();f.key=f.key.trim();if(f.type==='table'){f.columns=(f.columns||[]).map(c=>({...c,name:c.name.trim(),key:c.key.trim()}));delete f.rows;delete f.entries;}});
+    t.fields.forEach(f=>{f.name=f.name.trim();f.key=f.key.trim();delete f.example;if(f.type==='anyfill'){const config=anyFillConfig(f);f.anyFillKinds=config.kinds;f.anyFillFormats=Object.fromEntries(Object.entries(config.formats).filter(([,list])=>list.length).map(([kind,list])=>[kind,list.join(', ')]));delete f.entries;}if(f.type==='table'){f.columns=(f.columns||[]).map(c=>({...c,name:c.name.trim(),key:c.key.trim()}));delete f.rows;delete f.entries;}});
     const index=next.templates.findIndex(v=>v.id===t.id);if(index<0)next.templates.push(t);else next.templates[index]=t;return next;
   }
   function configureLine(data,lineId,templateIds,primaryTemplateId,actor=defaultActor,at=timestamp()){
@@ -238,6 +276,7 @@
       const fresh=newField(fields,module);
       const next={...source,id:fresh.id,key:fresh.key,module};
       delete next.rows;
+      delete next.example;
       if(next.type==='table'){
         const columns=[];
         for(const column of Array.isArray(source.columns)?source.columns:[]){
@@ -264,5 +303,5 @@
     throw Error('无法生成不重复的规格书名称');
   }
 
-  return{MODULES,TYPES,ATTACHMENT_MAX_BYTES,ATTACHMENT_ACCEPT,IMAGE_MAX_BYTES,IMAGE_ACCEPT,ANYFILL_PLACEHOLDER,imageLimit,validateAttachment,validateImageFile,validateImageSelection,validateAnyFill,newField,newColumn,productPartsColumns,rowNameColumn,partNames,newTableRow,initialTableRows,validateTableColumns,blankRow,validateTableRows,clone,cloneFields,copiedSpecName,uid,options,field,validate,createVersion,publish,published,setDefault,nextChildCode,createChild,seed,baseFields:base,saveSpec,configureLine,setGroupDefault,specLines,setSpecLines,initializationReport,initializeLinks,createLine,spuSelection,upgradeTemplates,seedTemplates};
+  return{MODULES,TYPES,ATTACHMENT_MAX_BYTES,ATTACHMENT_ACCEPT,IMAGE_MAX_BYTES,IMAGE_ACCEPT,ANYFILL_PLACEHOLDER,ANYFILL_IMAGE_LIMIT,ANYFILL_KINDS,anyFillConfig,validateAnyFillFiles,imageLimit,validateAttachment,validateImageFile,validateImageSelection,validateAnyFill,newField,newColumn,productPartsColumns,rowNameColumn,partNames,newTableRow,initialTableRows,validateTableColumns,blankRow,validateTableRows,clone,cloneFields,copiedSpecName,uid,options,field,validate,createVersion,publish,published,setDefault,nextChildCode,createChild,seed,baseFields:base,saveSpec,configureLine,setGroupDefault,specLines,setSpecLines,initializationReport,initializeLinks,createLine,spuSelection,upgradeTemplates,seedTemplates};
 });
