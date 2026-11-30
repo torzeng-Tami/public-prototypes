@@ -34,3 +34,21 @@ test('空格式、非法输入或超上限的模板保存被拒绝，合法规�
   const saved=M.saveSpec(s,{...t,fields:[f]}).templates.find(x=>x.id===t.id).fields[0];
   const copied=M.cloneFields([saved])[0];assert.deepEqual(copied.uploadRules.image,{formats:['.png'],maxCount:3,maxSizeMb:4});
 });
+test('新组合配置固定文本并仅接受一种上传；旧双上传在填报和整份模板保存时保留',()=>{
+  for(const kinds of [['text'],['file','image'],['text','file','image']]){
+    const f=field('anyfill',{anyFillKinds:kinds,anyFillFormats:{file:'PDF',image:'PNG'}});
+    assert.match(M.anyFillConfig(f,{requireText:true}).errors[0],/选择一种上传方式/);
+  }
+  const f=field('anyfill',{anyFillKinds:['text','image'],anyFillFormats:{image:'PNG'}});
+  assert.deepEqual(M.anyFillConfig(f,{requireText:true}).errors,[]);
+  assert.equal(M.validateAnyFill(f,{text:'已填写'}).ok,true);
+  assert.equal(M.validateAnyFill(f,{image:[file('a.png')]}).ok,true);
+  assert.equal(M.validateAnyFill(f,{file:[file('a.pdf')]}).ok,false);
+  const old={...f,anyFillKinds:['file','image'],anyFillFormats:{file:'PDF',image:'PNG'}};
+  const s=M.seedTemplates(),t=s.templates[0];
+  const saved=M.saveSpec(s,{...t,fields:[old]}).templates.find(x=>x.id===t.id).fields[0];
+  assert.deepEqual(saved.anyFillKinds,['file','image']);
+  assert.equal(M.validateAnyFill(saved,{text:'说明'}).ok,false);
+  assert.equal(M.validateAnyFill(saved,{image:[file('a.png')]}).ok,true);
+  assert.equal(M.validateAnyFill(saved,{file:[file('a.pdf')]}).ok,true);
+});

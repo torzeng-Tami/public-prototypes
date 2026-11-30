@@ -61,11 +61,15 @@
     return {kind,formats,maxCount,maxSizeMb,capMb,errors};
   }
   function storedUploadRule(rule){return {formats:[...rule.formats],maxCount:rule.maxCount,maxSizeMb:rule.maxSizeMb};}
-  function anyFillConfig(field){
+  function anyFillConfig(field,{requireText=false}={}){
     const raw=field.anyFillKinds===undefined?['text','file']:field.anyFillKinds;
     const kinds=Array.isArray(raw)?[...new Set(raw.filter(kind=>typeof kind==='string'&&Object.hasOwn(ANYFILL_KINDS,kind)))]:[];
     const errors=[];
-    if(!Array.isArray(raw)||raw.length!==2||kinds.length!==2)errors.push('任填组合必须恰好选择两项');
+    // The edit flow requires text plus one upload; untouched legacy pairs remain valid.
+    const isPair=Array.isArray(raw)&&raw.length===2&&kinds.length===2;
+    if(requireText?(!isPair||!kinds.includes('text')):!isPair){
+      errors.push(requireText||kinds.includes('text')?'请为固定文本框选择一种上传方式':'任填组合必须恰好选择两项');
+    }
     const formats={file:[],image:[]},rules={};
     for(const kind of kinds){
       if(kind==='text')continue;

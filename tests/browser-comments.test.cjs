@@ -14,7 +14,7 @@ test('image upload accepts listed extensions case-insensitively and enforces 20 
 const combo=(kinds,formats={})=>({...M.field('cert','认证材料','certificate_or_reason','anyfill',true),anyFillKinds:kinds,anyFillFormats:formats});
 const file=name=>({name,size:1024});
 test('任填组合只能选择两个不同的有效控件，上传文件与图片必须各有格式规则',()=>{
-  for(const kinds of [[],['text'],['text','file','image'],['text','text'],['text','other']])assert.match(M.validate([combo(kinds)])[0].message,/恰好选择两项/);
+  for(const kinds of [[],['text'],['text','file','image'],['text','text'],['text','other']])assert.match(M.validate([combo(kinds)])[0].message,/恰好选择两项|选择一种上传方式/);
   for(const kind of ['file','image'])assert.match(M.validate([combo(['text',kind])])[0].message,/格式/);
   assert.match(M.validate([combo(['text','file'],{file:'pdf,*'})])[0].message,/扩展名/);
   assert.match(M.validate([combo(['text','image'],{image:'png,pdf'})])[0].message,/图片格式/);

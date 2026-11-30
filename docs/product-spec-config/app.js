@@ -51,7 +51,7 @@ function finishCloseDrawer(){d=null;$('#overlay').hidden=true;$('#drawer').hidde
 function markDirty(){d.dirty=draftSnapshot()!==d.baseline;d.errors=[];const s=$('#save-status');if(s){s.textContent=d.dirty?'有未保存的修改':'所有修改已保存';s.classList.toggle('dirty',d.dirty);}}
 function reuseBar(){const candidates=state.templates.filter(t=>t.id!==d.working.id),selected=candidates.some(t=>t.id===d.reuseDraftId)?d.reuseDraftId:'',applied=d.reuseFromId&&templateBy(d.reuseFromId);return `<div class="editor-sections">${btn(icon('settings')+'字段配置','editor-section','active')}<div class="reuse-spec"><label for="reuse-spec">${icon('copy')}复用历史规格书</label><select id="reuse-spec" aria-label="选择历史规格书" ${candidates.length?'':'disabled'}><option value="">${candidates.length?'请选择历史规格书':'暂无其他规格书'}</option>${candidates.map(t=>`<option value="${esc(t.id)}" ${t.id===selected?'selected':''}>${esc(t.name)}</option>`).join('')}</select>${btn('复用字段','reuse-fields','',candidates.length?'':'disabled')}<p id="reuse-error" class="error-note reuse-error" role="alert"></p><p class="reuse-note">${applied?`当前字段和备注来自「${esc(applied.name)}」的配置快照，可继续修改。`:'选择一份历史规格书，复制其字段配置和备注到当前页后再修改。'}历史规格书不会改变。</p></div></div>`;}
 function renderDrawer(){const t=d.working;$('#drawer').innerHTML=`<header class="drawer-header"><div><h2 id="drawer-title">${icon('settings')}${d.isNew?'新增规格书 · 配置模板':'编辑规格书模板'}</h2><div class="drawer-breadcrumb"><strong>${esc(t.name||'未命名规格书')}</strong></div></div>${btn(icon('close'),'close-drawer','icon-btn close','aria-label="关闭配置抽屉"')}</header><div class="drawer-scroll"><div class="version-panel"><div class="version-form"><div class="form-group"><label for="spec-name">规格书名称 <span class="required">*</span></label><input id="spec-name" value="${esc(t.name)}" maxlength="60" placeholder="请输入规格书名称"></div><div class="form-group spec-remark-field"><label for="spec-remark">备注</label><textarea id="spec-remark" maxlength="500" rows="2" placeholder="选填，便于备注该规格书的适用范围">${esc(t.remark||'')}</textarea><p class="small muted">选填，最多 500 字，用于说明适用范围，不参与必填校验。</p></div></div><p class="small muted" style="margin-top:10px">直接在本页填写规格书名称并配置字段，无需先弹窗。名称、字段名称、控件类型必填，备注选填；下拉类必须填写可选值，明细表格至少配置一列。保存后再到品线管理关联。也可选择历史规格书，复用其字段配置后再修改。</p></div>${reuseBar()}<div class="module-tabs" role="tablist" aria-label="字段模块">${M.MODULES.map(m=>`<button class="module-tab ${d.tab===m.id?'active':''}" data-action="tab" data-tab="${m.id}" role="tab" aria-selected="${d.tab===m.id}">${icon(m.icon)}${m.name}<span class="tab-count">${t.fields.filter(f=>f.module===m.id).length}</span></button>`).join('')}</div>${fieldModuleMarkup(t)}<div id="editor-error" class="error-note" role="alert"></div></div><footer class="drawer-footer"><span id="save-status" class="save-status ${d.dirty?'dirty':''}">${d.dirty?'有未保存的修改':d.isNew?'填写名称和字段后保存':'所有修改已保存'}</span><span class="spacer"></span>${btn(icon('eye')+'预览规格书','preview-fields','ghost')}${btn('取消','close-drawer')}${btn('保存模板','save','primary')}</footer>`;attachDrag();}
-function fieldModuleMarkup(t){const module=M.MODULES.find(m=>m.id===d.tab),fields=t.fields.filter(f=>f.module===d.tab);return`<div class="module-toolbar"><div><h3>${module.name}<span class="badge">${fields.length} 个字段</span></h3><p>${module.description}</p></div></div><div class="field-table-wrap"><table class="field-table"><colgroup><col style="width:43px"><col style="width:20%"><col style="width:48px"><col style="width:16%"><col style="width:33%"><col style="width:15%"><col style="width:84px"></colgroup><thead><tr><th>排序</th><th>字段名称*</th><th>必填</th><th>控件类型*</th><th>可选值 / 附件规则</th><th>默认值</th><th>操作</th></tr></thead><tbody>${fields.map((f,i)=>fieldRow(f,i,fields.length)).join('')||'<tr><td colspan="7" class="table-empty">当前模块暂无字段</td></tr>'}</tbody></table></div>${btn(icon('plus')+'添加一个字段','add-field','add-field-row')}<div class="configuration-note">${icon('info')}拖动手柄或使用箭头排序；可选值用逗号、分号或换行分隔。上传规则可配置允许格式、数量上限、单文件大小上限；附件最大 90 MB，图片最大 20 MB。任填组合须选两种控件。</div>`;}
+function fieldModuleMarkup(t){const module=M.MODULES.find(m=>m.id===d.tab),fields=t.fields.filter(f=>f.module===d.tab);return`<div class="module-toolbar"><div><h3>${module.name}<span class="badge">${fields.length} 个字段</span></h3><p>${module.description}</p></div></div><div class="field-table-wrap"><table class="field-table"><colgroup><col style="width:43px"><col style="width:20%"><col style="width:48px"><col style="width:16%"><col style="width:33%"><col style="width:15%"><col style="width:84px"></colgroup><thead><tr><th>排序</th><th>字段名称*</th><th>必填</th><th>控件类型*</th><th>可选值 / 附件规则</th><th>默认值</th><th>操作</th></tr></thead><tbody>${fields.map((f,i)=>fieldRow(f,i,fields.length)).join('')||'<tr><td colspan="7" class="table-empty">当前模块暂无字段</td></tr>'}</tbody></table></div>${btn(icon('plus')+'添加一个字段','add-field','add-field-row')}<div class="configuration-note">${icon('info')}拖动手柄或使用箭头排序；可选值用逗号、分号或换行分隔。上传规则可配置允许格式、数量上限、单文件大小上限；附件最大 90 MB，图片最大 20 MB。任填组合固定文本框，并选择一种上传方式。</div>`;}
 
 function associationMarkup(){const g=groupBy(d.working.groupId),t=d.working;return`<div class="notice" style="margin-top:18px">${icon('info')}<div>仅可关联「${esc(g.name)}」下的二级品线。先勾选关联，再设置是否主模板；新勾选默认为「否」，选择「是」将当前规格书设为该品线唯一主模板。若需取消现有主模板，请先在品线管理中设置其他主模板。</div></div><div class="association-group"><label><input type="checkbox" id="select-all-lines" ${g.children.length&&g.children.every(c=>d.lineIds.includes(c.id))?'checked':''}>${icon('layers')} ${esc(g.name)}</label><span>${d.lineIds.length} / ${g.children.length} 已关联</span></div><div class="table-scroll"><table class="association-table"><thead><tr><th>关联二级品线</th><th>当前主模板</th><th>是否设为该品线主模板</th></tr></thead><tbody>${g.children.map(c=>{const selected=d.lineIds.includes(c.id),primary=selected&&d.primaryChoices[c.id]===true;return`<tr><td><label><input type="checkbox" data-line-select="${esc(c.id)}" ${selected?'checked':''}>${esc(g.name)} / ${esc(c.name)}</label></td><td>${esc(templateBy(c.primaryTemplateId)?.name||'尚未配置')}${c.primaryTemplateId===t.id?'<span class="badge outline">当前规格书</span>':''}</td><td><select data-line-primary="${esc(c.id)}" aria-label="${esc(c.name)} 是否设为该品线主模板" ${selected?'':'disabled'}><option value="false" ${primary?'':'selected'}>否</option><option value="true" ${primary?'selected':''}>是</option></select>${!selected?'<div class="cell-note">勾选关联后可设置</div>':''}</td></tr>`;}).join('')||'<tr><td colspan="3" class="table-empty">该一级品线暂无二级品线，可先保存模板</td></tr>'}</tbody></table></div>`;}
 
@@ -88,7 +88,7 @@ function uploadRuleSummary(f){
 }
 function anyFillPlaceholder(f){return f.placeholder&&f.placeholder!=='请输入暂无法上传原因或上传证书'?f.placeholder:M.ANYFILL_PLACEHOLDER;}
 function anyFillRule(f){
-  const config=M.anyFillConfig(f),summary=config.kinds.length===2?config.kinds.map(kind=>M.ANYFILL_KINDS[kind]).join(' + '):'未配置';
+  const config=M.anyFillConfig(f),summary=config.kinds.length===2?config.kinds.map(kind=>M.ANYFILL_KINDS[kind]).join(' + '):'文本框 + 未配置上传方式';
   return `<div class="table-rule"><strong>${esc(summary)}</strong>${btn('配置组合','configure-anyfill','link',`data-id="${f.id}" aria-label="${esc(f.name||'新字段')} 配置组合"`)}</div>`;
 }
 function openUploadRuleDialog(fieldId){
@@ -97,10 +97,11 @@ function openUploadRuleDialog(fieldId){
   const draft=M.clone(field);
   draft.uploadRules={...draft.uploadRules};
   if(combo){
-    draft.anyFillKinds=[...config.kinds];
+    const configuredUploads=config.kinds.filter(key=>key!=='text');
+    draft.anyFillKinds=['text',...(configuredUploads.length===1?configuredUploads:[])];
     for(const [key,rule] of Object.entries(config.rules))if(!draft.uploadRules[key])draft.uploadRules[key]=M.storedUploadRule(rule);
   }else if(!draft.uploadRules[kind])draft.uploadRules[kind]=M.storedUploadRule(M.uploadRule(field,kind));
-  openModal(combo?'配置任填组合':field.type==='image'?'配置上传图片':'配置上传附件','<div id="anyfill-config"></div>',btn('取消','close-modal')+btn('应用配置','apply-upload-rule','primary'),{kind:'upload-rules',fieldId,draft,combo,uploadKind:kind,legacyFormats:Object.fromEntries(['file','image'].map(key=>[key,M.uploadRule(field,key).formats]))});
+  openModal(combo?'配置任填组合':field.type==='image'?'配置上传图片':'配置上传附件','<div id="anyfill-config"></div>',btn('取消','close-modal')+btn('应用配置','apply-upload-rule','primary'),{kind:'upload-rules',fieldId,draft,combo,uploadKind:kind,legacyUploads:config?.kinds.filter(key=>key!=='text')||[],legacyFormats:Object.fromEntries(['file','image'].map(key=>[key,M.uploadRule(field,key).formats]))});
   $('#modal').classList.add('anyfill-config-dialog');renderUploadRuleDialog();
 }
 function uploadRuleCells(f,kind){
@@ -110,21 +111,22 @@ function uploadRuleCells(f,kind){
   return `<div class="upload-rule-cell"><span class="upload-mobile-label">文件格式</span>${format}</div><label class="upload-rule-cell"><span class="upload-mobile-label">文件数量</span><input type="number" min="1" max="${M.UPLOAD_COUNT_CAP}" step="1" data-upload-kind="${kind}" data-upload-prop="maxCount" value="${esc(raw.maxCount??rule.maxCount)}" aria-label="${name} ${noun}数量"></label><label class="upload-rule-cell"><span class="upload-mobile-label">文件大小（MB）</span><input type="number" min="0" max="${rule.capMb}" step="any" data-upload-kind="${kind}" data-upload-prop="maxSizeMb" value="${esc(raw.maxSizeMb??rule.maxSizeMb)}" aria-label="${name} ${noun}大小"></label>`;
 }
 function renderUploadRuleDialog(){
-  const {draft:f,combo,uploadKind}=modalContext,kinds=combo?M.anyFillConfig(f).kinds:[uploadKind],name=esc(f.name||'新字段');
-  const entries=combo?Object.entries(M.ANYFILL_KINDS):[[uploadKind,M.TYPES[f.type]]];
+  const {draft:f,combo,uploadKind,legacyUploads}=modalContext,kinds=combo?M.anyFillConfig(f).kinds:[uploadKind],name=esc(f.name||'新字段');
+  const entries=combo?Object.entries(M.ANYFILL_KINDS).filter(([kind])=>kind!=='text'):[[uploadKind,M.TYPES[f.type]]];
   const rows=entries.map(([kind,label])=>{
     const selected=kinds.includes(kind);
-    const choice=combo?`<label class="anyfill-option"><input type="checkbox" data-anyfill-kind="${kind}" aria-label="${name} ${label}" ${selected?'checked':kinds.length>=2?'disabled':''}>${label}</label>`:`<strong>${label}</strong>`;
-    const rule=!selected?'':kind==='text'?`<label class="anyfill-format upload-text-rule">填写提示<input data-anyfill-prompt value="${esc(anyFillPlaceholder(f))}" maxlength="80" placeholder="请输入说明" aria-label="${name} 填写提示"></label>`:uploadRuleCells(f,kind);
-    return `<div class="anyfill-choice-row${selected?' selected':''}">${choice}${rule}</div>`;
+    const choice=combo?`<label class="anyfill-option"><input type="radio" name="anyfill-upload-kind" data-anyfill-kind="${kind}" aria-label="${name} ${label}" ${selected?'checked':''}>${label}</label>`:`<strong>${label}</strong>`;
+    return `<div class="anyfill-choice-row${selected?' selected':''}">${choice}${selected?uploadRuleCells(f,kind):''}</div>`;
   }).join('');
-  $('#anyfill-config').innerHTML=`<p class="anyfill-config-intro">当前字段：<strong>${name}</strong>${combo?' · 从四种填写方式中选两项。':''}</p>${combo?`<div class="anyfill-config-progress"><strong aria-live="polite">已选 ${kinds.length}/2</strong><span>${kinds.length>=2?'更换时先取消一项，再选择另一项。':'填报页仅显示选中的两项。'}</span></div>`:''}<p class="preview-help upload-rule-help">数量为每个入口的上传上限，大小为每个文件的上限。附件最高 90 MB，图片最高 20 MB。</p><div class="upload-rule-head" aria-hidden="true"><span>填写方式</span><span>文件格式</span><span>文件数量</span><span>文件大小（MB）</span></div><div class="anyfill-choice-list">${rows}</div>`;
+  const fixedText=combo?`<section class="anyfill-fixed-text" aria-labelledby="anyfill-text-title"><div class="anyfill-text-heading"><strong id="anyfill-text-title">文本框</strong><span>默认启用</span></div><label class="anyfill-format">填写提示<input data-anyfill-prompt value="${esc(anyFillPlaceholder(f))}" maxlength="80" placeholder="请输入说明" aria-label="${name} 填写提示"></label></section>`:'';
+  const legacyNote=combo&&legacyUploads.length>1?`<p class="anyfill-legacy-note">旧配置同时使用「${esc(legacyUploads.map(kind=>M.ANYFILL_KINDS[kind]).join('、'))}」。请选择一种保留；取消不会改动旧配置。</p>`:'';
+  $('#anyfill-config').innerHTML=`<p class="anyfill-config-intro">当前字段：<strong>${name}</strong></p>${fixedText}${combo?'<h3 class="anyfill-upload-heading">上传配置 <span>三选一</span></h3>':''}${legacyNote}<p class="preview-help upload-rule-help">数量为每个入口的上传上限，大小为每个文件的上限。附件最高 90 MB，图片最高 20 MB。</p><div class="upload-rule-head" aria-hidden="true"><span>上传方式</span><span>文件格式</span><span>文件数量</span><span>文件大小（MB）</span></div><div class="anyfill-choice-list" ${combo?'role="radiogroup" aria-label="上传配置"':''}>${rows}</div>`;
 }
 function applyUploadRules(){
   if(modalContext?.kind!=='upload-rules')return;
   const {draft,fieldId,combo,uploadKind}=modalContext,field=d.working.fields.find(f=>f.id===fieldId);
   if(!field)return;
-  const config=combo?M.anyFillConfig(draft):null,rule=combo?null:M.uploadRule(draft,uploadKind),errors=config?.errors||rule.errors;
+  const config=combo?M.anyFillConfig(draft,{requireText:true}):null,rule=combo?null:M.uploadRule(draft,uploadKind),errors=config?.errors||rule.errors;
   if(errors.length){$('#modal-error').textContent=errors.join('；');return;}
   if(combo&&String(draft.placeholder||'').length>80){$('#modal-error').textContent='填写提示不能超过 80 个字符';return;}
   if(combo){
@@ -256,9 +258,9 @@ else if(t.id==='child-name')modalContext.name=t.value;
 });
 document.addEventListener('change',e=>{const t=e.target;if(t.matches('[data-multi-option]')){const picker=t.closest('.multi-picker'),selected=[...picker.querySelectorAll('input:checked')].map(x=>x.value),toggle=picker.querySelector('.multi-picker-toggle');const upload=picker.closest('[data-upload-formats]');if(upload)editUploadRule(upload.dataset.uploadFormats,'formats',selected);toggle.textContent=(upload?selected.map(uploadFormatLabel):selected).join('、')||'请选择';toggle.classList.toggle('placeholder',!selected.length);const cell=picker.closest('[data-table-multi]');if(cell){const field=findTable(cell.dataset.tableMulti);ensureTableRows(field);field.rows[Number(cell.dataset.row)][cell.dataset.column]=selected.join(',');}return;}
 if(t.matches('[data-anyfill-kind]')&&modalContext?.kind==='upload-rules'){
-  const f=modalContext.draft,config=M.anyFillConfig(f),kind=t.dataset.anyfillKind;
-  if(t.checked&&config.kinds.length>=2){t.checked=false;return;}
-  f.anyFillKinds=t.checked?[...config.kinds,kind]:config.kinds.filter(value=>value!==kind);
+  const kind=t.dataset.anyfillKind;
+  if(!t.checked||kind==='text'||!Object.hasOwn(M.ANYFILL_KINDS,kind))return;
+  modalContext.draft.anyFillKinds=['text',kind];
   $('#modal-error').textContent='';renderUploadRuleDialog();
   $('#anyfill-config').querySelector('[data-anyfill-kind="'+kind+'"]').focus();
 }
@@ -267,7 +269,7 @@ else if(t.matches('[data-column-prop="name"]')){renderColumnDialog();}
 else if(t.matches('[data-column-prop="options"]')){renderColumnDialog();}
 else if(t.matches('[data-column-prop="type"]')){const field=modalContext.draft,column=field.columns.find(c=>c.id===t.dataset.column);column.type=t.value;column.value='';if(!['text','textarea'].includes(column.type))column.generateRows=false;else if(column.name.trim()==='部件名称')column.generateRows=true;renderColumnDialog();}
 else if(t.matches('[data-table-select-all]')){document.querySelectorAll('[data-table-row-check="'+t.dataset.tableSelectAll+'"]').forEach(x=>x.checked=t.checked);}
-else if(t.matches('[data-prop="type"]')){const f=d.working.fields.find(f=>f.id===t.dataset.field);f.type=t.value;f.value='';if(f.type==='image'&&!M.imageLimit(f.maxCount))f.maxCount=5;if(f.type==='anyfill'&&f.anyFillKinds===undefined)f.anyFillKinds=[];markDirty();renderDrawer();}
+else if(t.matches('[data-prop="type"]')){const f=d.working.fields.find(f=>f.id===t.dataset.field);f.type=t.value;f.value='';if(f.type==='image'&&!M.imageLimit(f.maxCount))f.maxCount=5;if(f.type==='anyfill'&&f.anyFillKinds===undefined)f.anyFillKinds=['text'];markDirty();renderDrawer();}
 else if(t.id==='filter-group'){filters.group=t.value;filters.query=$('#search').value.trim();renderList();}
 else if(t.matches('[data-line-select]')){d.lineIds=t.checked?[...new Set([...d.lineIds,t.dataset.lineSelect])]:d.lineIds.filter(id=>id!==t.dataset.lineSelect);if(t.checked)d.primaryChoices[t.dataset.lineSelect]=false;else delete d.primaryChoices[t.dataset.lineSelect];markDirty();renderDrawer();}
 else if(t.id==='select-all-lines'){const ids=t.checked?groupBy(d.working.groupId).children.map(c=>c.id):[];d.primaryChoices=Object.fromEntries(ids.map(id=>[id,d.lineIds.includes(id)?d.primaryChoices[id]===true:false]));d.lineIds=ids;markDirty();renderDrawer();}
