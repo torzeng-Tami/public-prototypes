@@ -35,40 +35,62 @@
     for(const file of list){const error=validateImageFile(file);if(error)return error;}
     return '';
   }
+  const UPLOAD_COUNT_CAP=20;
+  const UPLOAD_FORMAT_OPTIONS=Object.freeze({
+    file:Object.freeze(['.pdf','.doc','.docx','.xls','.xlsx','.ppt','.pptx','.csv','.txt','.zip']),
+    image:Object.freeze([...ANYFILL_IMAGE_FORMATS].map(ext=>'.'+ext))
+  });
+  function uploadRule(field,kind){
+    const image=kind==='image',capMb=(image?IMAGE_MAX_BYTES:ATTACHMENT_MAX_BYTES)/(1024*1024),restricted=kind!=='unrestricted';
+    const legacy=field.type==='anyfill'&&field.anyFillKinds===undefined;
+    const rule=field.uploadRules?.[kind]||{},errors=[];
+    let formats=[];
+    if(restricted){
+      const fallback=field.type==='anyfill'?(field.anyFillFormats?.[kind]??(legacy&&kind==='file'?ATTACHMENT_ACCEPT:'')):(image?'.jpg,.jpeg,.png':ATTACHMENT_ACCEPT);
+      const entries=String(rule.formats??fallback).trim().toLowerCase().split(/[,，、;；\s]+/).filter(Boolean).map(ext=>ext.replace(/^\./,''));
+      const label=image?'图片格式':'文件格式';
+      if(!entries.length)errors.push('请填写'+label+'（从下拉列表选择）');
+      else if(entries.some(ext=>!(/^[a-z0-9]{1,16}$/.test(ext))))errors.push(label+'请填写单个扩展名');
+      else if(image&&entries.some(ext=>!ANYFILL_IMAGE_FORMATS.has(ext)))errors.push('图片格式须为有效的图片扩展名，例如 JPG、PNG、WEBP');
+      else formats=[...new Set(entries)].map(ext=>'.'+ext);
+    }
+    const maxCount=Number(rule.maxCount??(image?(field.type==='image'?field.maxCount??ANYFILL_IMAGE_LIMIT:ANYFILL_IMAGE_LIMIT):1));
+    const maxSizeMb=Number(rule.maxSizeMb??capMb);
+    if(!Number.isInteger(maxCount)||maxCount<1||maxCount>UPLOAD_COUNT_CAP)errors.push((image?'图片':'文件')+'数量上限需为 1–'+UPLOAD_COUNT_CAP+' 的整数');
+    if(!Number.isFinite(maxSizeMb)||maxSizeMb<=0||maxSizeMb>capMb)errors.push((image?'单张图片':'单个文件')+'大小上限需大于 0、不超过 '+capMb+' MB');
+    return {kind,formats,maxCount,maxSizeMb,capMb,errors};
+  }
+  function storedUploadRule(rule){return {formats:[...rule.formats],maxCount:rule.maxCount,maxSizeMb:rule.maxSizeMb};}
   function anyFillConfig(field){
-    const legacy=field.anyFillKinds===undefined;
-    const raw=legacy?['text','file']:field.anyFillKinds;
+    const raw=field.anyFillKinds===undefined?['text','file']:field.anyFillKinds;
     const kinds=Array.isArray(raw)?[...new Set(raw.filter(kind=>typeof kind==='string'&&Object.hasOwn(ANYFILL_KINDS,kind)))]:[];
     const errors=[];
     if(!Array.isArray(raw)||raw.length!==2||kinds.length!==2)errors.push('任填组合必须恰好选择两项');
-    const formats={file:[],image:[]};
-    for(const kind of ['file','image']){
-      if(!kinds.includes(kind))continue;
-      const label=kind==='file'?'文件格式':'图片格式';
-      const configured=field.anyFillFormats?.[kind]??(legacy&&kind==='file'?ATTACHMENT_ACCEPT:'');
-      const entries=String(configured).trim().toLowerCase().split(/[,，、;；\s]+/).filter(Boolean).map(ext=>ext.replace(/^\./,''));
-      if(!entries.length)errors.push('请填写'+label);
-      else if(entries.some(ext=>!(/^[a-z0-9]{1,16}$/.test(ext))))errors.push(label+'请填写单个扩展名，并用逗号分隔');
-      else if(kind==='image'&&entries.some(ext=>!ANYFILL_IMAGE_FORMATS.has(ext)))errors.push('图片格式须为有效的图片扩展名，例如 JPG、PNG、WEBP');
-      else formats[kind]=[...new Set(entries)].map(ext=>'.'+ext);
+    const formats={file:[],image:[]},rules={};
+    for(const kind of kinds){
+      if(kind==='text')continue;
+      const rule=uploadRule(field,kind);rules[kind]=rule;
+      if(kind!=='unrestricted')formats[kind]=rule.formats;
+      errors.push(...rule.errors);
     }
-    return {kinds,formats,errors};
+    return {kinds,formats,rules,errors};
   }
-  function validateAnyFillFiles(config,kind,files){
-    if(!config.kinds.includes(kind)||!['file','image','unrestricted'].includes(kind))return '该上传入口未配置';
-    const list=Array.from(files||[]),image=kind==='image',limit=image?ANYFILL_IMAGE_LIMIT:1;
-    if(list.length>limit)return image?'最多上传 '+limit+' 张图片':'最多上传 1 个附件';
-    const formats=config.formats[kind];
-    if(kind!=='unrestricted'&&!formats.length)return '请先在模板中配置'+(image?'图片':'文件')+'格式';
+  function validateUploadFiles(rule,files){
+    if(rule.errors.length)return rule.errors[0];
+    const list=Array.from(files||[]),image=rule.kind==='image';
+    if(list.length>rule.maxCount)return '最多上传 '+rule.maxCount+(image?' 张图片':' 个附件');
     for(const file of list){
       if(!file||!Number.isFinite(file.size)||file.size<0)return '无法识别文件大小，请重新选择文件';
-      if(kind!=='unrestricted'){
+      if(rule.kind!=='unrestricted'){
         const suffix=String(file.name||'').toLowerCase().match(/\.[a-z0-9]+$/)?.[0];
-        if(!formats.includes(suffix))return '仅支持 '+formats.join('、');
+        if(!rule.formats.includes(suffix))return '仅支持 '+rule.formats.join('、');
       }
-      if(file.size>(image?IMAGE_MAX_BYTES:ATTACHMENT_MAX_BYTES))return image?'单张图片不能超过 20 MB':'单个附件不能超过 90 MB';
+      if(file.size>rule.maxSizeMb*1024*1024)return (image?'单张图片':'单个附件')+'不能超过 '+rule.maxSizeMb+' MB';
     }
     return '';
+  }
+  function validateAnyFillFiles(config,kind,files){
+    const rule=config.rules[kind];return rule?validateUploadFiles(rule,files):'该上传入口未配置';
   }
   function validateAnyFill(field,values={}){
     const config=anyFillConfig(field);
@@ -141,8 +163,7 @@
       if(!Object.hasOwn(TYPES,f.type))fail('控件类型无效');
       if(f.type==='table'){validateTableColumns(f.columns).forEach(fail);if(Array.isArray(f.rows))errors.push(...validateTableRows(f,f.rows));}
       if(['select','multi'].includes(f.type)){const opts=options(f.options);if(!opts.length)fail('请填写可选值');const selected=f.type==='multi'?options(f.value):String(f.value??'').trim()?[String(f.value??'').trim()]:[];if(selected.some(x=>!opts.includes(x)))fail('默认值必须属于可选值');}
-      if(f.type==='attachment'&&String(f.value??'').trim())fail('上传附件不支持设置默认文件');
-      if(f.type==='image'){if(!imageLimit(f.maxCount))fail('图片数量上限需为 1–20 的整数');if(String(f.value??'').trim())fail('上传图片不支持设置默认文件');}
+      if(f.type==='attachment'||f.type==='image'){uploadRule(f,f.type==='image'?'image':'file').errors.forEach(fail);if(String(f.value??'').trim())fail(TYPES[f.type]+'不支持设置默认文件');}
       if(f.type==='anyfill')anyFillConfig(f).errors.forEach(fail);
       if(f.type==='anyfill'&&String(f.placeholder||'').length>80)fail('填写提示不能超过 80 个字符');
       if(f.type==='number'&&String(f.value??'').trim()&&!Number.isFinite(Number(f.value)))fail('请输入有效的数字默认值');
@@ -195,7 +216,7 @@
     if(data.templates.some(t=>t.id!==input.id&&t.name.trim().toLowerCase()===name.toLowerCase()))throw Error('已存在同名规格书');
     const errors=validate(input.fields||[]);if(errors.length)throw Error(errors[0].message);
     const next=clone(data);const t={...(old||{}),id:old?.id||input.id||uid(),name,remark,groupId:null,fields:clone(input.fields),creator:old?.creator||actor,createdAt:old?.createdAt||at,updater:actor,updatedAt:at};
-    t.fields.forEach(f=>{f.name=f.name.trim();f.key=f.key.trim();delete f.example;if(f.type==='anyfill'){const config=anyFillConfig(f);f.anyFillKinds=config.kinds;f.anyFillFormats=Object.fromEntries(Object.entries(config.formats).filter(([,list])=>list.length).map(([kind,list])=>[kind,list.join(', ')]));delete f.entries;}if(f.type==='table'){f.columns=(f.columns||[]).map(c=>({...c,name:c.name.trim(),key:c.key.trim()}));delete f.rows;delete f.entries;}});
+    t.fields.forEach(f=>{f.name=f.name.trim();f.key=f.key.trim();delete f.example;if(f.type==='attachment'||f.type==='image'){const kind=f.type==='image'?'image':'file';f.uploadRules={[kind]:storedUploadRule(uploadRule(f,kind))};}if(f.type==='anyfill'){const config=anyFillConfig(f);f.anyFillKinds=config.kinds;f.uploadRules=Object.fromEntries(Object.entries(config.rules).map(([kind,rule])=>[kind,storedUploadRule(rule)]));f.anyFillFormats=Object.fromEntries(Object.entries(config.formats).filter(([,list])=>list.length).map(([kind,list])=>[kind,list.join(', ')]));delete f.entries;}if(f.type==='table'){f.columns=(f.columns||[]).map(c=>({...c,name:c.name.trim(),key:c.key.trim()}));delete f.rows;delete f.entries;}});
     const index=next.templates.findIndex(v=>v.id===t.id);if(index<0)next.templates.push(t);else next.templates[index]=t;return next;
   }
   function configureLine(data,lineId,templateIds,primaryTemplateId,actor=defaultActor,at=timestamp()){
@@ -303,5 +324,5 @@
     throw Error('无法生成不重复的规格书名称');
   }
 
-  return{MODULES,TYPES,ATTACHMENT_MAX_BYTES,ATTACHMENT_ACCEPT,IMAGE_MAX_BYTES,IMAGE_ACCEPT,ANYFILL_PLACEHOLDER,ANYFILL_IMAGE_LIMIT,ANYFILL_KINDS,anyFillConfig,validateAnyFillFiles,imageLimit,validateAttachment,validateImageFile,validateImageSelection,validateAnyFill,newField,newColumn,productPartsColumns,rowNameColumn,partNames,newTableRow,initialTableRows,validateTableColumns,blankRow,validateTableRows,clone,cloneFields,copiedSpecName,uid,options,field,validate,createVersion,publish,published,setDefault,nextChildCode,createChild,seed,baseFields:base,saveSpec,configureLine,setGroupDefault,specLines,setSpecLines,initializationReport,initializeLinks,createLine,spuSelection,upgradeTemplates,seedTemplates};
+  return{MODULES,TYPES,ATTACHMENT_MAX_BYTES,ATTACHMENT_ACCEPT,IMAGE_MAX_BYTES,IMAGE_ACCEPT,ANYFILL_PLACEHOLDER,ANYFILL_IMAGE_LIMIT,ANYFILL_KINDS,UPLOAD_COUNT_CAP,UPLOAD_FORMAT_OPTIONS,uploadRule,storedUploadRule,validateUploadFiles,anyFillConfig,validateAnyFillFiles,imageLimit,validateAttachment,validateImageFile,validateImageSelection,validateAnyFill,newField,newColumn,productPartsColumns,rowNameColumn,partNames,newTableRow,initialTableRows,validateTableColumns,blankRow,validateTableRows,clone,cloneFields,copiedSpecName,uid,options,field,validate,createVersion,publish,published,setDefault,nextChildCode,createChild,seed,baseFields:base,saveSpec,configureLine,setGroupDefault,specLines,setSpecLines,initializationReport,initializeLinks,createLine,spuSelection,upgradeTemplates,seedTemplates};
 });
